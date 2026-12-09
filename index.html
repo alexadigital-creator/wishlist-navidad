@@ -553,9 +553,9 @@ function optsOf(w){
 }
 function favChip(link){var d=domain(link);
   return '<a class="chip" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer"><img src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(d)+'&sz=64" alt="" onerror="this.style.visibility=\'hidden\'"><span>'+esc(d)+'</span>'+ICON_EXT+'</a>'}
-function optPill(o,multi){
+function optPill(o,multi,pos){
   var parts=[];
-  if(multi)parts.push('Opción '+o.n);
+  if(multi)parts.push('Opción '+(pos||o.n));
   if(o.tienda)parts.push(o.tienda);
   if(!o.tienda&&o.link)parts.push(domain(o.link));
   var img='';
@@ -575,7 +575,7 @@ function optsHtml(w){
   var os=optsOf(w);
   if(!os.length)return '';
   if(os.length===1&&os[0].n===1&&os[0].link&&!os[0].tienda&&!os[0].titulo)return favChip(os[0].link);
-  return '<div class="opts">'+os.map(function(o){return optPill(o,os.length>1)}).join('')+'</div>';
+  return '<div class="opts">'+os.map(function(o,i){return optPill(o,os.length>1,i+1)}).join('')+'</div>';
 }
 
 function cardHtml(w,i,cat){
