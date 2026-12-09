@@ -507,10 +507,34 @@ function jsonp(params,timeout){
   });
 }
 function checked(d){if(!d||d.ok===false)throw new Error(d&&d.error||'error');return d}
+/* Lectura: 1) JSON estático del mismo sitio (sin login ni cross-origin), 2) Apps Script JSONP.
+   Los guardados recientes de este dispositivo se superponen al JSON estático hasta que éste los incluya. */
+var OVR_KEY='wl_ovr_v1';
+function ovrGet(){try{return JSON.parse(localStorage.getItem(OVR_KEY)||'{}')||{}}catch(e){return {}}}
+function ovrSet(o){try{localStorage.setItem(OVR_KEY,JSON.stringify(o))}catch(e){}}
+function ovrNote(id,w){var o=ovrGet();o[id]={ts:Date.now(),w:w||null};ovrSet(o)}
+function applyOvr(list,gen){
+  var o=ovrGet(),ids=Object.keys(o),t=gen?Date.parse(gen):0,out=list.slice(),dirty=false;
+  ids.forEach(function(id){var e=o[id];
+    if(Date.now()-e.ts>6*3600e3||(t&&t>e.ts+1000)){delete o[id];dirty=true;return}
+    var i=out.findIndex(function(x){return x.id===id});
+    if(e.w){if(i>=0)out[i]=e.w;else out.push(e.w)}else if(i>=0)out.splice(i,1);
+  });
+  if(dirty)ovrSet(o);return out;
+}
+function staticList(){
+  if(!window.fetch)return Promise.reject(new Error('nofetch'));
+  var ac=window.AbortController?new AbortController():null,t=setTimeout(function(){if(ac)ac.abort()},10000);
+  return fetch('data/wishes.json?_='+Date.now(),{cache:'no-store',signal:ac?ac.signal:undefined}).then(function(r){
+    clearTimeout(t);if(!r.ok)throw new Error('http '+r.status);return r.json()}).then(function(j){
+    if(!j||!Array.isArray(j.wishes))throw new Error('formato');return applyOvr(j.wishes,j.generated)});
+}
+function liveList(){return jsonp({api:'list'},12000).then(function(d){if(!Array.isArray(d))throw new Error('lista');return d})}
 var api={
-  list:function(){return jsonp({api:'list'}).then(function(d){if(!Array.isArray(d))throw new Error('lista');return d})},
-  save:function(w){return jsonp({api:'save',payload:JSON.stringify(w)}).then(checked).then(function(d){return d.wish})},
-  remove:function(id){return jsonp({api:'delete',id:id}).then(checked).then(function(d){return d.deleted})},
+  list:function(){return liveList()},
+  listFast:function(){return staticList().catch(function(){return liveList()})},
+  save:function(w){return jsonp({api:'save',payload:JSON.stringify(w)}).then(checked).then(function(d){ovrNote(d.wish&&d.wish.id||w.id,d.wish||w);return d.wish})},
+  remove:function(id){return jsonp({api:'delete',id:id}).then(checked).then(function(d){ovrNote(id,null);return d.deleted})},
   move:function(id,dir){return jsonp({api:'move',id:id,direction:dir}).then(checked).then(function(d){return d.moved})},
   upload:function(){return Promise.reject(new Error('sin subida'))},
   photoMax:1200
@@ -881,9 +905,10 @@ function loadMsg(html){$('main').innerHTML='<div class="load-state" role="status
 function loadList(attempt){
   attempt=attempt||1;
   if(attempt===1)loadMsg('<div class="spin" aria-hidden="true"></div><p>Cargando tus deseos…</p>');
-  api.list().then(function(a){
+  api.listFast().then(function(a){
     loaded=true;
     state.wishes=a.map(function(w){return Object.assign({},w,{categoria:normCat(w.categoria)})});render();
+    setTimeout(refresh,400); /* confirma con Apps Script (más reciente) si responde; si no, queda el JSON estático */
   }).catch(function(){
     if(attempt<3){loadMsg('<div class="spin" aria-hidden="true"></div><p>Cargando tus deseos…</p><p class="ls">Reintentando ('+attempt+'/2)…</p>');setTimeout(function(){loadList(attempt+1)},800);return}
     loadMsg('<p class="err">No se pudo cargar tu lista 😕</p><p class="ls">Revisa tu conexión e inténtalo de nuevo.</p><button type="button" class="btn btn-add" id="retryBtn">Reintentar</button>');
